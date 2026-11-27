@@ -39,6 +39,8 @@ make verify    # 42-point security checklist
 `molecule test` runs the roles that do not need real machines (`ssh`, `nginx`, `app`, `integrity_check`) in an Ubuntu 24.04
 container with systemd, and CI runs it too. It checks the sshd hardening, that nginx serves the site and hides its version, that the
 baseline is root-only, that a tampered file is **detected** (the checker must exit 1), and that a second run changes nothing.
+It also runs the timer's real systemd unit (sandboxed, so it sees less than root at a shell) and expects it to pass, then adds
+a passwordless-sudo file to `/etc/sudoers.d` and rewrites the checker's own unit, and expects both to be caught.
 It cannot cover `ufw`, `fail2ban`, WireGuard or the two-machine ProxyJump setup, which is what `make verify` on the VMs is for.
 To check that it can fail, I changed the `ssh` template to `PermitRootLogin yes` in a scratch copy: converge still succeeded and the verify step stopped on "sshd is not hardened".
 Needs Docker: `pip install ansible-core molecule "molecule-plugins[docker]"`.
@@ -80,6 +82,9 @@ make demo-vpn          # throwaway VM: private server unreachable, then reachabl
   the bastion instead.
 - **Ubuntu 24.04 reads `sshd_config.d` first-match-wins**, so the hardening drop-in is named `10-` to
   beat cloud-init's `50-`. Every sshd change is checked with `sshd -t` before a reload.
+- **A sandbox can turn a monitor into a false alarm.** When I added `~/.ssh` to the integrity baseline, the CLI run as root
+  was clean but the timer's unit failed: `ProtectHome=true` hides `/home` and `/root` from it, so every key file looked
+  deleted. Molecule caught it only after I made it run the real unit instead of the CLI. Fix: `ProtectHome=read-only`.
 - **Never block your own admin path:** UFW rules go in before `ufw enable`, and the private host's
   fail2ban ignores the bastion.
 

@@ -72,3 +72,60 @@
     - name: The checker is clean again
       ansible.builtin.command: /usr/local/sbin/integrity-check check /etc/ssh/sshd_config.d
       changed_when: false
+
+    # The timer's unit runs sandboxed (ProtectSystem, ProtectHome), so it can see less than the CLI run as root.
+    # Run the real unit, not just the CLI: a path the sandbox hides would look deleted and raise a false alarm.
+    - name: The timer's own unit runs clean
+      ansible.builtin.systemd:
+        name: integrity-check.service
+        state: started
+      register: unit_run
+
+    - name: Read the unit's result
+      ansible.builtin.command: systemctl show integrity-check.service -p Result --value
+      register: unit_result
+      changed_when: false
+
+    - name: The unit succeeded
+      ansible.builtin.assert:
+        that: unit_result.stdout == 'success'
+        fail_msg: "integrity-check.service ended with '{{ unit_result.stdout }}'; see journalctl -u integrity-check"
+
+    - name: Someone gives themselves passwordless sudo
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/99-backdoor
+        content: "fortress ALL=(ALL) NOPASSWD:ALL\n"
+        mode: "0440"
+
+    - name: The checker notices the new sudoers file
+      ansible.builtin.command: /usr/local/sbin/integrity-check check /etc/sudoers.d
+      register: detect_sudo
+      failed_when: detect_sudo.rc != 1 or '99-backdoor' not in detect_sudo.stderr
+      changed_when: false
+
+    - name: Remove it
+      ansible.builtin.file:
+        path: /etc/sudoers.d/99-backdoor
+        state: absent
+
+    - name: Someone switches the checker's unit off by editing it
+      ansible.builtin.lineinfile:
+        path: /etc/systemd/system/integrity-check.service
+        regexp: "^ExecStart="
+        line: "ExecStart=/bin/true"
+
+    - name: The checker notices its own unit changed
+      ansible.builtin.command: /usr/local/sbin/integrity-check check /etc/systemd/system/integrity-check.service
+      register: detect_unit
+      failed_when: detect_unit.rc != 1
+      changed_when: false
+
+    - name: Put the unit back
+      ansible.builtin.lineinfile:
+        path: /etc/systemd/system/integrity-check.service
+        regexp: "^ExecStart="
+        line: "ExecStart=/usr/local/sbin/integrity-check check-all"
+
+    - name: Everything is clean again
+      ansible.builtin.command: /usr/local/sbin/integrity-check check-all
+      changed_when: false

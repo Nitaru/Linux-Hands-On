@@ -37,7 +37,7 @@ control machine (holds the SSH key and VPN configs) ─────────�
 | Reaching the private server directly | UFW on the private host accepts SSH and HTTP only from the bastion | Behaviour: `verify.sh` and `make demo-private` show the direct connection time out |
 | A stolen key turning the bastion into a general pivot | `PermitOpen <private>:22`, no agent forwarding, no X11 | Config only: `verify.sh` checks `sshd -T`. A forwarding request to another host is **not** tried |
 | Logging in as root or as an unknown user | `PermitRootLogin no`, `AllowUsers` | Config: `verify.sh` |
-| Silent changes to SSH, fail2ban or WireGuard config, or to the sealed logs | `integrity-check` SHA-256 baselines, root-only (`0700`/`0600`), run every 5 minutes by a sandboxed systemd unit; a mismatch fails the unit and logs `auth.crit` | Behaviour: `make demo-tamper` edits a log and shows the checker, the unit and the journal all notice |
+| Silent changes to SSH, fail2ban or WireGuard config, to accounts and privileges (`passwd`, `group`, `shadow`, `sudoers`, `sudoers.d`, `~/.ssh` of root, the admin and `ubuntu`), to the checker's own binary and units, or to the sealed logs | `integrity-check` SHA-256 baselines, root-only (`0700`/`0600`), run every 5 minutes by a sandboxed systemd unit; a mismatch fails the unit and logs `auth.crit` | Behaviour: `make demo-tamper` edits a log and shows the checker, the unit and the journal all notice. Molecule (CI): a new `sudoers.d` file and an edited checker unit are both detected, and the sandboxed unit runs clean |
 | Known-vulnerability exposure from unpatched packages | `unattended-upgrades` and the apt timers enabled | Config: `verify.sh`. Not tested: that a security update was actually installed |
 | Information leaks from the web server | `server_tokens off`, `X-Content-Type-Options`, `X-Frame-Options` | `verify.sh` checks the version header only; the other two headers are not checked |
 | An attacker on the VPN reaching the wrong network | Split tunnel (`wg_client_allowed_ips`), preshared key per client, keys `0600` in a `0700` directory | Behaviour: `make demo-vpn`. See the VPN limit below |
@@ -56,12 +56,16 @@ control machine (holds the SSH key and VPN configs) ─────────�
    anything else the bastion can reach. Keys are generated once and never rotated, and there is no per-client
    revoke other than editing the server config by hand.
 4. **Tamper detection, not prevention, and it is local.** An attacker with root can edit the baseline, stop the
-   timer or replace `/usr/local/sbin/integrity-check`. None of those are baselined. Alerts go only to the local
+   timer or replace `/usr/local/sbin/integrity-check`. Since 2026-11-27 the tool and its two units are baselined, so a
+   careless attacker who edits them is caught, but one who also edits the root-only baseline is not. Alerts go only to the local
    journal: nobody is notified, and logs are not shipped anywhere, so the same root access can erase the evidence.
    Detection latency is up to 5 minutes.
-5. **The baseline covers a short list of paths.** The SSH and fail2ban drop-ins, `wg0.conf` on the bastion, and
-   `/var/log/fortress`. Not covered: `/etc/passwd`, `/etc/sudoers.d`, `authorized_keys`, nginx config, systemd
-   units, and system binaries.
+5. **The baseline covers a short list of paths.** The SSH and fail2ban drop-ins, `wg0.conf` on the bastion,
+   `/var/log/fortress`, and (since 2026-11-27) the account and privilege files and `~/.ssh` directories listed above,
+   plus the checker itself. Still not covered: nginx config, other systemd units, and system binaries. Account files
+   are re-baselined on every Ansible run like the config, so a change made and then followed by an Ansible run
+   before the timer fires is accepted (the run prints the drift first). Package installs that add a system user will
+   trigger an alert; that is intended, not noise to tune away. Verified in Molecule only, not yet on the VMs.
 6. **Almost no audit trail.** The bastion logs key fingerprints (`LogLevel VERBOSE`), but only to local `auth.log`.
    No `auditd`, no session recording, no central logging.
 7. **Patching is only half automatic.** The role enables the periodic jobs and sets no automatic reboot, so

@@ -1,0 +1,20 @@
+---
+# Accounts and privileges: who exists, who may sudo, which keys get in. Nothing in this project changes these
+# between Ansible runs, so a change is either a package adding a system user or someone giving themselves access.
+# Like the config paths, they are re-baselined on every run after drift is reported. Missing paths are skipped.
+integrity_identity_paths:
+  - /etc/passwd
+  - /etc/group
+  - /etc/shadow
+  - /etc/sudoers
+  - /etc/sudoers.d
+  - /root/.ssh
+  - "/home/{{ admin_user }}/.ssh"
+  - /home/ubuntu/.ssh
+
+# The checker itself: replacing the tool or disabling its units is the first thing an attacker would do.
+# This does not stop root from editing the baseline too (see docs/threat-model.md), it only makes the lazy version visible.
+integrity_self_paths:
+  - /usr/local/sbin/integrity-check
+  - /etc/systemd/system/integrity-check.service
+  - /etc/systemd/system/integrity-check.timer

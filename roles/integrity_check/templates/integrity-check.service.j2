@@ -8,6 +8,7 @@ ExecStart=/usr/local/sbin/integrity-check check-all
 # The check only needs to read the system and write its own state.
 ProtectSystem=strict
 ReadWritePaths=/var/lib/integrity-check
-ProtectHome=true
+# Read-only, not hidden: the baseline covers /root/.ssh and the admin's ~/.ssh, which "true" would make look deleted.
+ProtectHome=read-only
 PrivateTmp=true
 NoNewPrivileges=true

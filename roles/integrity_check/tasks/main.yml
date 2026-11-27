@@ -33,10 +33,35 @@
     group: root
     mode: "0640"
 
+- name: Install the systemd service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop: [integrity-check.service, integrity-check.timer]
+  notify: Reload systemd
+
+- name: Make systemd see the new units before enabling them
+  ansible.builtin.meta: flush_handlers
+
+# Identity paths that do not exist on this host (for example /home/ubuntu/.ssh in a container) are skipped.
+- name: Find which identity paths exist
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ integrity_identity_paths }}"
+  register: integrity_identity_stat
+
+- name: Collect the paths Ansible owns
+  ansible.builtin.set_fact:
+    integrity_managed_paths: >-
+      {{ integrity_config_paths
+         + (integrity_identity_stat.results | selectattr('stat.exists') | map(attribute='item') | list)
+         + integrity_self_paths }}
+
 # Config: Ansible owns it. Report drift first so a manual change does not vanish silently.
 - name: Check config paths that were baselined by an earlier run
   ansible.builtin.command: /usr/local/sbin/integrity-check check {{ item }}
-  loop: "{{ integrity_config_paths }}"
+  loop: "{{ integrity_managed_paths }}"
   register: integrity_drift
   changed_when: false
   failed_when: false
@@ -51,7 +76,7 @@
 
 - name: Baseline the configuration as Ansible just left it
   ansible.builtin.command: /usr/local/sbin/integrity-check init {{ item }}
-  loop: "{{ integrity_config_paths }}"
+  loop: "{{ integrity_managed_paths }}"
   changed_when: false
 
 # Logs: sealed once, a changed log must be investigated, not auto-accepted.
@@ -66,17 +91,6 @@
   loop: "{{ integrity_log_paths }}"
   register: integrity_seal
   changed_when: "'Hashes stored' in integrity_seal.stdout"
-
-- name: Install the systemd service and timer
-  ansible.builtin.template:
-    src: "{{ item }}.j2"
-    dest: "/etc/systemd/system/{{ item }}"
-    mode: "0644"
-  loop: [integrity-check.service, integrity-check.timer]
-  notify: Reload systemd
-
-- name: Make systemd see the new units before enabling them
-  ansible.builtin.meta: flush_handlers
 
 - name: Run the check every few minutes
   ansible.builtin.systemd:
