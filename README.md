@@ -96,7 +96,9 @@ group_vars/   all, bastion_servers, private_servers
 roles/        base ssh bastion wireguard nginx app integrity_check
 scripts/      vms.sh (VM lifecycle, inventory, ssh_config)  verify.sh  demo.sh
 site/         the static website the `app` role deploys
-.github/      CI: lint only (the VM checks cannot run on a hosted runner)
+molecule/     the roles that need no real machines, converged and verified in a systemd container
+docs/         threat-model.md
+.github/      CI: the linters, then `molecule test` (the VM checks in `make verify` cannot run on a hosted runner)
 .yamllint  .ansible-lint   linter settings, with the reason for each relaxed rule
 ```
 

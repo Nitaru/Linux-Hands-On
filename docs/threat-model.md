@@ -86,8 +86,9 @@ control machine (holds the SSH key and VPN configs) ─────────�
   proven only for: direct SSH to the private server timing out, the fail2ban ban, the tamper detection, and the
   VPN reaching the private server.
 - It checks the baseline file's mode (`0600`), not the directory's.
-- It cannot run in CI. GitHub's runners have no VMs, so CI only lints (`yamllint`, `ansible-lint`, `shellcheck`,
-  `--syntax-check`).
+- It cannot run in CI. GitHub's runners have no VMs, so CI runs the linters (`yamllint`, `ansible-lint`, `shellcheck`,
+  `--syntax-check`) and `molecule test`, which covers the `ssh`, `nginx`, `app` and `integrity_check` roles in a container
+  but not ufw, fail2ban, WireGuard or the two-machine setup.
 
 ## Cheapest fixes, in order of value
 
